@@ -3,6 +3,9 @@
 import torch
 from torch import nn
 
+# number of decoder inputs per local coordinate
+LOCAL_FEATURES = {"hat": 2, "cossin": 4}
+
 
 def bspline_basis(x: torch.Tensor, n_ctrl: int, degree: int) -> torch.Tensor:
     """Clamped uniform B-spline basis on [-1, 1], shape (...) -> (..., n_ctrl)."""
@@ -24,10 +27,18 @@ def _ratio(numerator: torch.Tensor, denominator: torch.Tensor) -> torch.Tensor:
     return torch.where(denominator > 0, numerator / denominator.clamp_min(1e-12), 0.0)
 
 
-def hat(x: torch.Tensor, n_tiles: int) -> torch.Tensor:
-    """Local coordinate in [-1, 1] per tile, mirrored in every second tile."""
+def local_coordinate(x: torch.Tensor, n_tiles: int, kind: str = "hat") -> torch.Tensor:
+    """Local position inside the tile.
+
+    hat: triangle wave in [-1, 1], mirrored in every second tile.
+    cossin: cos(pi s) is a smooth hat, sin(pi s) tells mirrored neighbour tiles apart.
+    """
     s = (x + 1) / 2 * n_tiles
-    return 1 - 2 * torch.abs(torch.remainder(s, 2) - 1)
+    if kind == "hat":
+        return 1 - 2 * torch.abs(torch.remainder(s, 2) - 1)
+    if kind == "cossin":
+        return torch.cat([torch.cos(torch.pi * s), torch.sin(torch.pi * s)], dim=-1)
+    raise ValueError(f"unknown local coordinate {kind!r}")
 
 
 def mlp(in_features: int, hidden: int, layers: int, activation: str = "relu") -> nn.Sequential:
@@ -44,28 +55,34 @@ def mlp(in_features: int, hidden: int, layers: int, activation: str = "relu") ->
 
 
 class LatentSDF(nn.Module):
-    """sdf(x) = decoder(lambda(x), hat(x)) with a B-spline latent field lambda.
+    """sdf(x) = decoder(lambda(x), u(x)) with a B-spline latent field lambda.
 
     Without decoder the field itself is the sdf (code_length 1), i.e. a classical
     B-spline SDF.
     """
 
     def __init__(
-        self, n_ctrl: int, degree: int, code_length: int, decoder: nn.Module | None = None
+        self,
+        n_ctrl: int,
+        degree: int,
+        code_length: int,
+        decoder: nn.Module | None = None,
+        local: str = "hat",
     ):
         super().__init__()
         self.n_ctrl = n_ctrl
         self.degree = degree
         self.code_length = code_length
-        self.n_tiles = n_ctrl - degree
         self.decoder = decoder
+        self.local = local
 
     def forward(self, codes: torch.Tensor, points: torch.Tensor) -> torch.Tensor:
         """codes (B, n_ctrl, n_ctrl, code_length), points (B, P, 2) -> sdf (B, P)."""
-        bx = bspline_basis(points[..., 0], self.n_ctrl, self.degree)
-        by = bspline_basis(points[..., 1], self.n_ctrl, self.degree)
+        n_ctrl = codes.shape[1]
+        bx = bspline_basis(points[..., 0], n_ctrl, self.degree)
+        by = bspline_basis(points[..., 1], n_ctrl, self.degree)
         latent = torch.einsum("bpi,bpj,bijc->bpc", bx, by, codes)
         if self.decoder is None:
             return latent[..., 0]
-        local = hat(points, self.n_tiles)
+        local = local_coordinate(points, n_ctrl - self.degree, self.local)
         return self.decoder(torch.cat([latent, local], dim=-1))[..., 0]

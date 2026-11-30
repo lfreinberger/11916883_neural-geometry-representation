@@ -6,6 +6,7 @@ model:
   degree: 1
   code_length: 2
   decoder: qnn
+  local: hat
   # at least code_length + 2, extra qubits get the inputs again (qubit 4 -> input 0)
   n_qubits: 5
   blocks: 6

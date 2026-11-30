@@ -32,6 +32,8 @@ train:
   init_std: 0.01
   lr_decay_at: 0.7
   lr_decay: 0.2
+  # null = only model.n_ctrl, a list like [3, 4, 5, 6, 7, 8] = mixed tilings
+  tilings: null
 
 reconstruct:
   steps: 4000

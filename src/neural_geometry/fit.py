@@ -26,9 +26,10 @@ def fit(
     init_std: float = 0.0,
     lr_decay_at: float = 1.0,
     lr_decay: float = 1.0,
+    tilings: list[int] | None = None,
     seed: int = 0,
     on_step: Callable[[int, torch.Tensor], None] | None = None,
-) -> torch.Tensor:
+) -> torch.Tensor | list[torch.Tensor]:
     """Fit one code grid per shape to points (S, N, 2) and sdf (S, N).
 
     With lr_decoder > 0 the decoder is trained as well (training), otherwise it is
@@ -37,11 +38,17 @@ def fit(
     device = points.device
     generator = torch.Generator(device).manual_seed(seed)
     n_shapes, n_points = sdf.shape
-    shape = (n_shapes, model.n_ctrl, model.n_ctrl, model.code_length)
-    codes = (init_std * torch.randn(shape, generator=generator, device=device)).requires_grad_()
+    n_ctrls = [model.n_ctrl] if tilings is None else [t + model.degree for t in tilings]
+    members = [torch.arange(k, n_shapes, len(n_ctrls), device=device) for k in range(len(n_ctrls))]
+    codes = [
+        init_std
+        * torch.randn((len(m), n, n, model.code_length), generator=generator, device=device)
+        for m, n in zip(members, n_ctrls, strict=True)
+    ]
+    codes = [c.requires_grad_() for c in codes]
 
     model.requires_grad_(lr_decoder > 0)
-    groups = [{"params": [codes], "lr": lr_codes}]
+    groups = [{"params": codes, "lr": lr_codes}]
     if lr_decoder > 0:
         groups.append({"params": model.parameters(), "lr": lr_decoder})
     optimizer = torch.optim.Adam(groups)
@@ -50,14 +57,16 @@ def fit(
     scheduler = torch.optim.lr_scheduler.MultiStepLR(optimizer, [milestone], gamma=lr_decay)
 
     for step in range(steps):
-        batch = torch.randperm(n_shapes, generator=generator, device=device)[:shapes_per_step]
+        k = step % len(codes)
+        batch = torch.randperm(len(members[k]), generator=generator, device=device)
+        batch = batch[:shapes_per_step]
         idx = torch.randint(
             n_points, (len(batch), points_per_step), generator=generator, device=device
         )
-        rows = batch[:, None]
-        pred = model(codes[batch], points[rows, idx])
+        rows = members[k][batch][:, None]
+        pred = model(codes[k][batch], points[rows, idx])
         # sum over the control points as in the paper, mean over shapes
-        reg = codes[batch].pow(2).sum(dim=(1, 2, 3)).mean()
+        reg = codes[k][batch].pow(2).sum(dim=(1, 2, 3)).mean()
         loss = clamped_l1(pred, sdf[rows, idx], delta) + beta * reg
 
         optimizer.zero_grad()
@@ -68,4 +77,5 @@ def fit(
             on_step(step, loss.detach())
     # fit can run inside another fit (validation during training)
     model.requires_grad_(True)
-    return codes.detach()
+    codes = [c.detach() for c in codes]
+    return codes[0] if tilings is None else codes

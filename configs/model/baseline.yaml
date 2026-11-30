@@ -6,3 +6,5 @@ decoder: mlp
 hidden: 128
 layers: 4
 activation: silu
+# local coordinate: hat | cossin
+local: hat

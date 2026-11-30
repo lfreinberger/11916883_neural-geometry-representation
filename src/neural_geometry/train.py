@@ -20,7 +20,7 @@ from shapely.geometry.base import BaseGeometry
 from neural_geometry import mpeg7
 from neural_geometry.evaluate import evaluate, predict_grid, sdf_grid, summarize
 from neural_geometry.fit import clamped_l1, fit
-from neural_geometry.model import LatentSDF, mlp
+from neural_geometry.model import LOCAL_FEATURES, LatentSDF, mlp
 from neural_geometry.quantum import QNN
 from neural_geometry.shapes import primitive_scenes, sample_dataset
 
@@ -29,11 +29,13 @@ log = logging.getLogger(__name__)
 
 def build_model(cfg: DictConfig) -> LatentSDF:
     decoder = None
+    local = cfg.get("local", "hat")
+    n_inputs = cfg.code_length + LOCAL_FEATURES[local]
     if cfg.decoder == "mlp":
-        decoder = mlp(cfg.code_length + 2, cfg.hidden, cfg.layers, cfg.activation)
+        decoder = mlp(n_inputs, cfg.hidden, cfg.layers, cfg.activation)
     elif cfg.decoder == "qnn":
-        decoder = QNN(cfg.code_length + 2, cfg.n_qubits, cfg.blocks)
-    return LatentSDF(cfg.n_ctrl, cfg.degree, cfg.code_length, decoder)
+        decoder = QNN(n_inputs, cfg.n_qubits, cfg.blocks)
+    return LatentSDF(cfg.n_ctrl, cfg.degree, cfg.code_length, decoder, local)
 
 
 def to_tensors(
@@ -166,7 +168,10 @@ def main(cfg: DictConfig) -> None:
                 on_step=on_train_step,
             )
             torch.save(model.state_dict(), out_dir / "model.pt")
-            torch.save(train_codes.cpu(), out_dir / "codes_train.pt")
+            # one tensor per tiling with train.tilings
+            if isinstance(train_codes, list):
+                train_codes = [c.cpu() for c in train_codes]
+            torch.save(train_codes, out_dir / "codes_train.pt")
             mlflow.log_artifact(str(out_dir / "model.pt"))
             mlflow.log_artifact(str(out_dir / "codes_train.pt"))
 

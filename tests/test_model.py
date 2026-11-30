@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from neural_geometry.fit import clamped_l1, fit
-from neural_geometry.model import LatentSDF, bspline_basis, hat, mlp
+from neural_geometry.model import LatentSDF, bspline_basis, local_coordinate, mlp
 from neural_geometry.shapes import ellipse, primitive_scenes, sample_dataset
 
 
@@ -22,12 +22,12 @@ def test_linear_basis_interpolates_the_control_points():
 
 def test_hat_is_continuous_and_mirrored():
     x = torch.linspace(-1, 1, 4001)
-    u = hat(x, n_tiles=4)
+    u = local_coordinate(x, n_tiles=4)
     assert u.min() == -1 and u.max() == 1
     # |du/dx| = n_tiles everywhere, so no jumps
     assert (u.diff().abs() <= 2 * 4 * (x[1] - x[0]) + 1e-6).all()
     torch.testing.assert_close(
-        hat(torch.tensor([-1.0, -0.5, 0.0, 0.5, 1.0]), 4),
+        local_coordinate(torch.tensor([-1.0, -0.5, 0.0, 0.5, 1.0]), 4),
         torch.tensor([-1.0, 1.0, -1.0, 1.0, -1.0]),
     )
 
