@@ -24,7 +24,7 @@ loss:
   beta: 0.0
 
 train:
-  steps: 16000
+  steps: 100000
   shapes_per_step: 64
   points_per_step: 256
   lr_decoder: 5.0e-4

@@ -41,11 +41,20 @@ def local_coordinate(x: torch.Tensor, n_tiles: int, kind: str = "hat") -> torch.
     raise ValueError(f"unknown local coordinate {kind!r}")
 
 
-def mlp(in_features: int, hidden: int, layers: int, activation: str = "relu") -> nn.Sequential:
+def mlp(
+    in_features: int,
+    hidden: int,
+    layers: int,
+    activation: str = "relu",
+    layer_norm: bool = False,
+) -> nn.Sequential:
     act = {"relu": nn.ReLU, "silu": nn.SiLU}[activation]
     modules = []
     for i in range(layers):
-        modules += [nn.Linear(in_features if i == 0 else hidden, hidden), act()]
+        modules.append(nn.Linear(in_features if i == 0 else hidden, hidden))
+        if layer_norm:
+            modules.append(nn.LayerNorm(hidden))
+        modules.append(act())
     out = nn.Linear(hidden, 1)
     # start at sdf = 0, inside the clamp of the loss. A decoder that starts outside
     # +-delta everywhere gets no gradient at all (with relu)

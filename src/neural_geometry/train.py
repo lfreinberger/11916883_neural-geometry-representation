@@ -32,7 +32,9 @@ def build_model(cfg: DictConfig) -> LatentSDF:
     local = cfg.get("local", "hat")
     n_inputs = cfg.code_length + LOCAL_FEATURES[local]
     if cfg.decoder == "mlp":
-        decoder = mlp(n_inputs, cfg.hidden, cfg.layers, cfg.activation)
+        decoder = mlp(
+            n_inputs, cfg.hidden, cfg.layers, cfg.activation, cfg.get("layer_norm", False)
+        )
     elif cfg.decoder == "qnn":
         decoder = QNN(n_inputs, cfg.n_qubits, cfg.blocks)
     return LatentSDF(cfg.n_ctrl, cfg.degree, cfg.code_length, decoder, local)
