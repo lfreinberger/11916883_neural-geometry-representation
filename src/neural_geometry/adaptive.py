@@ -38,6 +38,7 @@ class AdaptiveLatentSDF(LatentSDF):
         fold_weight: float = 100.0,
         min_det: float = 0.25,
         own_lattice: bool = False,
+        offset: bool = True,
         newton_steps: int = 5,
     ):
         # bilinear, the barrier only checks the tile corners
@@ -46,9 +47,13 @@ class AdaptiveLatentSDF(LatentSDF):
         # zero = regular lattice at the start
         if not own_lattice:
             self.readout = nn.Parameter(torch.zeros(code_length, 2))
+        elif code_length < 3:
+            raise ValueError("own_lattice needs code_length >= 3, 2 channels move the nodes")
         else:
-            # a field on its own n_ctrl x n_ctrl grid, so it fits every tiling
-            self.offset = nn.Parameter(torch.zeros(1, n_ctrl, n_ctrl, 2))
+            self.offset = None
+            if offset:
+                # a field on its own n_ctrl x n_ctrl grid, so it fits every tiling
+                self.offset = nn.Parameter(torch.zeros(1, n_ctrl, n_ctrl, 2))
         self.fold_weight = fold_weight
         self.min_det = min_det
         self.newton_steps = newton_steps
@@ -61,8 +66,9 @@ class AdaptiveLatentSDF(LatentSDF):
         if not self.own_lattice:
             shift = 0.9 * 2 / (n - 1) * codes @ self.readout
         else:
-            offset = self.field(self.offset, rest.reshape(1, -1, 2)).reshape(n, n, 2)
-            shift = 2 / (n - 1) * codes[..., -2:] + offset
+            shift = 2 / (n - 1) * codes[..., -2:]
+            if self.offset is not None:
+                shift = shift + self.field(self.offset, rest.reshape(1, -1, 2)).reshape(n, n, 2)
         # no normal shift on the boundary: left / right nodes keep x, bottom / top keep y
         mask = torch.ones_like(rest)
         mask[[0, -1], :, 0] = 0
