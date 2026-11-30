@@ -18,6 +18,7 @@ from omegaconf import DictConfig, OmegaConf
 from shapely.geometry.base import BaseGeometry
 
 from neural_geometry import mpeg7
+from neural_geometry.adaptive import AdaptiveLatentSDF
 from neural_geometry.evaluate import evaluate, predict_grid, sdf_grid, summarize
 from neural_geometry.fit import clamped_l1, fit
 from neural_geometry.model import LOCAL_FEATURES, LatentSDF, mlp
@@ -37,6 +38,10 @@ def build_model(cfg: DictConfig) -> LatentSDF:
         )
     elif cfg.decoder == "qnn":
         decoder = QNN(n_inputs, cfg.n_qubits, cfg.blocks)
+    if cfg.get("lattice", "fixed") == "adaptive":
+        return AdaptiveLatentSDF(
+            cfg.n_ctrl, cfg.code_length, decoder, local, cfg.fold_weight, cfg.min_det
+        )
     return LatentSDF(cfg.n_ctrl, cfg.degree, cfg.code_length, decoder, local)
 
 

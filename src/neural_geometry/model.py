@@ -7,8 +7,13 @@ from torch import nn
 LOCAL_FEATURES = {"hat": 2, "cossin": 4}
 
 
-def bspline_basis(x: torch.Tensor, n_ctrl: int, degree: int) -> torch.Tensor:
-    """Clamped uniform B-spline basis on [-1, 1], shape (...) -> (..., n_ctrl)."""
+def bspline_basis(
+    x: torch.Tensor, n_ctrl: int, degree: int, derivative: bool = False
+) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+    """Clamped uniform B-spline basis on [-1, 1], shape (...) -> (..., n_ctrl).
+
+    With derivative=True also d/dx of the basis.
+    """
     inner = torch.linspace(-1, 1, n_ctrl - degree + 1, dtype=x.dtype, device=x.device)
     knots = torch.cat([inner[:1].repeat(degree), inner, inner[-1:].repeat(degree)])
     # spans are half-open, so x = 1 would get no basis function
@@ -16,10 +21,18 @@ def bspline_basis(x: torch.Tensor, n_ctrl: int, degree: int) -> torch.Tensor:
     basis = ((knots[:-1] <= x) & (x < knots[1:])).to(x.dtype)
     # cox-de boor
     for k in range(1, degree + 1):
+        lower = basis
         left = _ratio(x - knots[: -k - 1], knots[k:-1] - knots[: -k - 1])
         right = _ratio(knots[k + 1 :] - x, knots[k + 1 :] - knots[1:-k])
         basis = left * basis[..., :-1] + right * basis[..., 1:]
-    return basis
+    if not derivative:
+        return basis
+    p = degree
+    slope = p * (
+        _ratio(lower[..., :-1], knots[p:-1] - knots[: -p - 1])
+        - _ratio(lower[..., 1:], knots[p + 1 :] - knots[1:-p])
+    )
+    return basis, slope
 
 
 def _ratio(numerator: torch.Tensor, denominator: torch.Tensor) -> torch.Tensor:
@@ -85,13 +98,36 @@ class LatentSDF(nn.Module):
         self.decoder = decoder
         self.local = local
 
+    def field(
+        self, coeffs: torch.Tensor, points: torch.Tensor, jacobian: bool = False
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        """Evaluate the spline field at the points.
+
+        coeffs are the values at the control points, (B, n, n, C). Used for the latent
+        codes and, in the adaptive model, for the node positions.
+        points (B, P, 2) -> values (B, P, C).
+        With jacobian=True it also returns the derivative with respect to the point, (B, P, C, 2).
+        """
+        n = coeffs.shape[1]
+        bx = bspline_basis(points[..., 0], n, self.degree, jacobian)
+        by = bspline_basis(points[..., 1], n, self.degree, jacobian)
+        if not jacobian:
+            return torch.einsum("bpi,bpj,bijc->bpc", bx, by, coeffs)
+        (bx, dbx), (by, dby) = bx, by
+        value = torch.einsum("bpi,bpj,bijc->bpc", bx, by, coeffs)
+        dx = torch.einsum("bpi,bpj,bijc->bpc", dbx, by, coeffs)
+        dy = torch.einsum("bpi,bpj,bijc->bpc", bx, dby, coeffs)
+        return value, torch.stack([dx, dy], dim=-1)
+
     def forward(self, codes: torch.Tensor, points: torch.Tensor) -> torch.Tensor:
         """codes (B, n_ctrl, n_ctrl, code_length), points (B, P, 2) -> sdf (B, P)."""
         n_ctrl = codes.shape[1]
-        bx = bspline_basis(points[..., 0], n_ctrl, self.degree)
-        by = bspline_basis(points[..., 1], n_ctrl, self.degree)
-        latent = torch.einsum("bpi,bpj,bijc->bpc", bx, by, codes)
+        latent = self.field(codes, points)
         if self.decoder is None:
             return latent[..., 0]
         local = local_coordinate(points, n_ctrl - self.degree, self.local)
         return self.decoder(torch.cat([latent, local], dim=-1))[..., 0]
+
+    def penalty(self, codes: torch.Tensor) -> torch.Tensor:
+        # extra loss term of a model, nothing for the fixed lattice
+        return codes.new_zeros(())

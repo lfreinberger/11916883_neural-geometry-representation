@@ -22,6 +22,8 @@ data:
 loss:
   delta: 0.1
   beta: 0.0
+  # code regularization: sum | mean
+  reg: sum
 
 train:
   steps: 100000

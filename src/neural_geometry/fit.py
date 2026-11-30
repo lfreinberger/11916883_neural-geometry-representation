@@ -21,6 +21,7 @@ def fit(
     points_per_step: int,
     delta: float,
     beta: float,
+    reg: str = "sum",
     lr_decoder: float = 0.0,
     shapes_per_step: int | None = None,
     init_std: float = 0.0,
@@ -64,10 +65,17 @@ def fit(
             n_points, (len(batch), points_per_step), generator=generator, device=device
         )
         rows = members[k][batch][:, None]
-        pred = model(codes[k][batch], points[rows, idx])
-        # sum over the control points as in the paper, mean over shapes
-        reg = codes[k][batch].pow(2).sum(dim=(1, 2, 3)).mean()
-        loss = clamped_l1(pred, sdf[rows, idx], delta) + beta * reg
+        c = codes[k][batch]
+        pred = model(c, points[rows, idx])
+        # sum: over the control points as in the paper, mean over shapes
+        # mean: over all numbers, does not grow with the budget
+        if reg == "sum":
+            code_reg = c.pow(2).sum(dim=(1, 2, 3)).mean()
+        elif reg == "mean":
+            code_reg = c.pow(2).mean()
+        else:
+            raise ValueError(f"unknown code regularization {reg!r}")
+        loss = clamped_l1(pred, sdf[rows, idx], delta) + beta * code_reg + model.penalty(c)
 
         optimizer.zero_grad()
         loss.backward()
