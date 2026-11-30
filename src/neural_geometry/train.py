@@ -50,6 +50,7 @@ def build_model(cfg: DictConfig) -> LatentSDF:
             cfg.fold_weight,
             cfg.min_det,
             cfg.get("own_lattice", False),
+            cfg.get("offset", True),
         )
     return LatentSDF(cfg.n_ctrl, cfg.degree, cfg.code_length, decoder, local)
 
@@ -161,14 +162,17 @@ def main(cfg: DictConfig) -> None:
         mlflow.log_param("decoder_params", sum(p.numel() for p in model.parameters()))
 
         steps = 0
-        if model.decoder is not None:
+        # spline has nothing to train, the adaptive model without decoder still has its offset
+        if any(True for _ in model.parameters()):
             steps = cfg.train.steps
             log_train = log_every("train", steps)
 
             def on_train_step(step: int, loss: torch.Tensor) -> None:
                 log_train(step, loss)
                 # every validation is a full reconstruction, so not too often
-                if cfg.eval_every and (step + 1) % cfg.eval_every == 0 and step + 1 < steps:
+                done = step + 1
+                regular = cfg.eval_every and done % cfg.eval_every == 0
+                if (regular or done in cfg.get("eval_at", [])) and done < steps:
                     for name, (points, sdf) in val_data.items():
                         validate(model, points, sdf, true_grids[name], cfg, name, step + 1)
 

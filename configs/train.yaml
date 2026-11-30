@@ -5,7 +5,8 @@ defaults:
 experiment: neural-geometry
 seed: 0
 # validate on heldout and mpeg7_val every n training steps, 0 = only at the end
-eval_every: 2000
+eval_every: 10000
+eval_at: [100]
 # grid for chamfer, iou and topology, spacing 2 / (resolution - 1)
 eval_resolution: 256
 
