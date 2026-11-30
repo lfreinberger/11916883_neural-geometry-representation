@@ -22,6 +22,11 @@ class AdaptiveLatentSDF(LatentSDF):
 
     sdf(x) = sdf_fixed(codes, u) with u = x^-1(x) from Newton. Boundary nodes only slide
     along the boundary, so the lattice always covers the whole domain.
+
+    own_lattice = False: the node shift is a linear readout of the whole code.
+    own_lattice = True: the last 2 code channels are the node shift (in tile widths) and
+    only the other channels go to the decoder. A learned offset field shared by all shapes
+    is added on top.
     """
 
     def __init__(
@@ -32,12 +37,18 @@ class AdaptiveLatentSDF(LatentSDF):
         local: str = "hat",
         fold_weight: float = 100.0,
         min_det: float = 0.25,
+        own_lattice: bool = False,
         newton_steps: int = 5,
     ):
         # bilinear, the barrier only checks the tile corners
         super().__init__(n_ctrl, 1, code_length, decoder, local)
+        self.own_lattice = own_lattice
         # zero = regular lattice at the start
-        self.readout = nn.Parameter(torch.zeros(code_length, 2))
+        if not own_lattice:
+            self.readout = nn.Parameter(torch.zeros(code_length, 2))
+        else:
+            # a field on its own n_ctrl x n_ctrl grid, so it fits every tiling
+            self.offset = nn.Parameter(torch.zeros(1, n_ctrl, n_ctrl, 2))
         self.fold_weight = fold_weight
         self.min_det = min_det
         self.newton_steps = newton_steps
@@ -47,11 +58,16 @@ class AdaptiveLatentSDF(LatentSDF):
         n = codes.shape[1]
         axis = torch.linspace(-1, 1, n, dtype=codes.dtype, device=codes.device)
         rest = torch.stack(torch.meshgrid(axis, axis, indexing="ij"), dim=-1)
+        if not self.own_lattice:
+            shift = 0.9 * 2 / (n - 1) * codes @ self.readout
+        else:
+            offset = self.field(self.offset, rest.reshape(1, -1, 2)).reshape(n, n, 2)
+            shift = 2 / (n - 1) * codes[..., -2:] + offset
         # no normal shift on the boundary: left / right nodes keep x, bottom / top keep y
         mask = torch.ones_like(rest)
         mask[[0, -1], :, 0] = 0
         mask[:, [0, -1], 1] = 0
-        return rest + 0.9 * 2 / (n - 1) * (codes @ self.readout) * mask
+        return rest + shift * mask
 
     def invert(self, nodes: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
         with torch.no_grad():
@@ -82,7 +98,9 @@ class AdaptiveLatentSDF(LatentSDF):
         return (u - solve2(jac, self.field(nodes, u) - x)).clamp(-1, 1)
 
     def forward(self, codes: torch.Tensor, points: torch.Tensor) -> torch.Tensor:
-        return super().forward(codes, self.invert(self.nodes(codes), points))
+        u = self.invert(self.nodes(codes), points)
+        field = codes[..., :-2] if self.own_lattice else codes
+        return super().forward(field, u)
 
     def penalty(self, codes: torch.Tensor) -> torch.Tensor:
         """Fold barrier on det(dx/du) at the 4 corners of every tile."""

@@ -32,6 +32,9 @@ def build_model(cfg: DictConfig) -> LatentSDF:
     decoder = None
     local = cfg.get("local", "hat")
     n_inputs = cfg.code_length + LOCAL_FEATURES[local]
+    # the 2 own lattice channels of the adaptive model don't go to the decoder
+    if cfg.get("own_lattice", False):
+        n_inputs -= 2
     if cfg.decoder == "mlp":
         decoder = mlp(
             n_inputs, cfg.hidden, cfg.layers, cfg.activation, cfg.get("layer_norm", False)
@@ -40,7 +43,13 @@ def build_model(cfg: DictConfig) -> LatentSDF:
         decoder = QNN(n_inputs, cfg.n_qubits, cfg.blocks)
     if cfg.get("lattice", "fixed") == "adaptive":
         return AdaptiveLatentSDF(
-            cfg.n_ctrl, cfg.code_length, decoder, local, cfg.fold_weight, cfg.min_det
+            cfg.n_ctrl,
+            cfg.code_length,
+            decoder,
+            local,
+            cfg.fold_weight,
+            cfg.min_det,
+            cfg.get("own_lattice", False),
         )
     return LatentSDF(cfg.n_ctrl, cfg.degree, cfg.code_length, decoder, local)
 

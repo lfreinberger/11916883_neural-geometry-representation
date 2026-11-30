@@ -12,6 +12,8 @@ model:
   activation: silu
   layer_norm: true
   local: hat
+  # true: the last 2 code channels move the node, the rest goes to the decoder
+  own_lattice: false
   # fold barrier
   fold_weight: 100.0
   min_det: 0.25
