@@ -82,8 +82,9 @@ class AdaptiveLatentSDF(LatentSDF):
             xu, jac = self.field(fixed, u, jacobian=True)
             res = (xu - x).norm(dim=-1)
             for _ in range(self.newton_steps):
+                # converged points count as done
+                done = res < 1e-6
                 step = solve2(jac, xu - x)
-                done = torch.zeros_like(res, dtype=torch.bool)
                 # backtracking, a point keeps the first step that lowers its residual
                 for alpha in (1.0, 0.5, 0.25, 0.1):
                     u_new = (u - alpha * step).clamp(-1, 1)
@@ -95,10 +96,6 @@ class AdaptiveLatentSDF(LatentSDF):
                     jac = torch.where(ok[..., None, None], jac_new, jac)
                     res = torch.where(ok, res_new, res)
                     done |= ok
-                    if done.all():
-                        break
-                if not done.any():
-                    break
         # one more step with grad but jac frozen: same u at convergence, gradient of the
         # implicit function theorem
         return (u - solve2(jac, self.field(nodes, u) - x)).clamp(-1, 1)
