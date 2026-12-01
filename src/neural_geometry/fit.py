@@ -28,6 +28,7 @@ def fit(
     lr_decay_at: float = 1.0,
     lr_decay: float = 1.0,
     tilings: list[int] | None = None,
+    compile: bool = False,
     seed: int = 0,
     on_step: Callable[[int, torch.Tensor], None] | None = None,
 ) -> torch.Tensor | list[torch.Tensor]:
@@ -57,16 +58,7 @@ def fit(
     milestone = int(lr_decay_at * steps)
     scheduler = torch.optim.lr_scheduler.MultiStepLR(optimizer, [milestone], gamma=lr_decay)
 
-    for step in range(steps):
-        k = step % len(codes)
-        batch = torch.randperm(len(members[k]), generator=generator, device=device)
-        batch = batch[:shapes_per_step]
-        idx = torch.randint(
-            n_points, (len(batch), points_per_step), generator=generator, device=device
-        )
-        rows = members[k][batch][:, None]
-        c = codes[k][batch]
-        pred = model(c, points[rows, idx])
+    def loss_fn(c: torch.Tensor, p: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
         # sum: over the control points as in the paper, mean over shapes
         # mean: over all numbers, does not grow with the budget
         if reg == "sum":
@@ -75,7 +67,21 @@ def fit(
             code_reg = c.pow(2).mean()
         else:
             raise ValueError(f"unknown code regularization {reg!r}")
-        loss = clamped_l1(pred, sdf[rows, idx], delta) + beta * code_reg + model.penalty(c)
+        return clamped_l1(model(c, p), s, delta) + beta * code_reg + model.penalty(c)
+
+    if compile:
+        # many tiny kernels per step, cuda graphs launch them at once
+        loss_fn = torch.compile(loss_fn, mode="reduce-overhead")
+
+    for step in range(steps):
+        k = step % len(codes)
+        batch = torch.randperm(len(members[k]), generator=generator, device=device)
+        batch = batch[:shapes_per_step]
+        idx = torch.randint(
+            n_points, (len(batch), points_per_step), generator=generator, device=device
+        )
+        rows = members[k][batch][:, None]
+        loss = loss_fn(codes[k][batch], points[rows, idx], sdf[rows, idx])
 
         optimizer.zero_grad()
         loss.backward()

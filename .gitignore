@@ -18,6 +18,7 @@ multirun/
 mlruns/
 mlartifacts/
 mlflow.db
+slurm/
 
 # OS
 .DS_Store

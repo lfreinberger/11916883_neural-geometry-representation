@@ -37,6 +37,8 @@ train:
   lr_decay: 0.2
   # null = only model.n_ctrl, a list like [3, 4, 5, 6, 7, 8] = mixed tilings
   tilings: null
+  # torch.compile with cuda graphs, much faster on gpu
+  compile: true
 
 reconstruct:
   steps: 4000
@@ -44,3 +46,5 @@ reconstruct:
   lr_codes: 2.0e-2
   lr_decay_at: 0.7
   lr_decay: 0.2
+  # torch.compile with cuda graphs, much faster on gpu
+  compile: true
