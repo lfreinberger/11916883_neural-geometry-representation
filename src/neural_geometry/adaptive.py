@@ -20,8 +20,9 @@ def solve2(jac: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
 class AdaptiveLatentSDF(LatentSDF):
     """The node positions are a second field on the same spline: x(u) = field(nodes, u).
 
-    sdf(x) = sdf_fixed(codes, u) with u = x^-1(x) from Newton. Boundary nodes only slide
-    along the boundary, so the lattice always covers the whole domain.
+    sdf(x) = sdf_fixed(codes, u) with u = x^-1(x) from Newton. All nodes move freely, also
+    on the boundary. The shape is cut at the lattice edge and outside the lattice is air,
+    so the geometry never sticks out of the moved lattice.
 
     own_lattice = False: the node shift is a linear readout of the whole code.
     own_lattice = True: the last 2 code channels are the node shift (in tile widths) and
@@ -69,11 +70,7 @@ class AdaptiveLatentSDF(LatentSDF):
             shift = 2 / (n - 1) * codes[..., -2:]
             if self.offset is not None:
                 shift = shift + self.field(self.offset, rest.reshape(1, -1, 2)).reshape(n, n, 2)
-        # no normal shift on the boundary: left / right nodes keep x, bottom / top keep y
-        mask = torch.ones_like(rest)
-        mask[[0, -1], :, 0] = 0
-        mask[:, [0, -1], 1] = 0
-        return rest + shift * mask
+        return rest + shift
 
     def invert(self, nodes: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
         with torch.no_grad():
@@ -101,9 +98,13 @@ class AdaptiveLatentSDF(LatentSDF):
         return (u - solve2(jac, self.field(nodes, u) - x)).clamp(-1, 1)
 
     def forward(self, codes: torch.Tensor, points: torch.Tensor) -> torch.Tensor:
-        u = self.invert(self.nodes(codes), points)
+        nodes = self.nodes(codes)
+        u = self.invert(nodes, points)
         field = codes[..., :-2] if self.own_lattice else codes
-        return super().forward(field, u)
+        # the shape ends at the lattice edge
+        sdf = torch.maximum(super().forward(field, u), u.abs().amax(-1) - 1)
+        # points outside the lattice: newton stops on the edge, add the distance to it
+        return sdf + (self.field(nodes, u) - points).norm(dim=-1)
 
     def penalty(self, codes: torch.Tensor) -> torch.Tensor:
         """Fold barrier on det(dx/du) at the 4 corners of every tile."""

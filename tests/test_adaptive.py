@@ -14,7 +14,9 @@ def test_regular_lattice_is_the_fixed_model():
     adaptive = AdaptiveLatentSDF(5, 2, decoder)
     codes = torch.randn(3, 5, 5, 2)
     points = 2 * torch.rand(3, 100, 2) - 1
-    torch.testing.assert_close(adaptive(codes, points), fixed(codes, points))
+    # u = x, only the cut at the edge differs
+    expected = torch.maximum(fixed(codes, points), points.abs().amax(-1) - 1)
+    torch.testing.assert_close(adaptive(codes, points), expected)
     assert adaptive.penalty(codes) == 0
 
 
@@ -27,7 +29,8 @@ def test_own_lattice_with_zero_shift_is_the_fixed_model():
     codes = torch.randn(3, 5, 5, 4)
     codes[..., -2:] = 0
     points = 2 * torch.rand(3, 100, 2) - 1
-    torch.testing.assert_close(adaptive(codes, points), fixed(codes[..., :2], points))
+    expected = torch.maximum(fixed(codes[..., :2], points), points.abs().amax(-1) - 1)
+    torch.testing.assert_close(adaptive(codes, points), expected)
 
 
 def test_newton_inverts_a_moved_lattice():
