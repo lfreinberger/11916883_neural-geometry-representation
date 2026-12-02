@@ -14,7 +14,7 @@ model:
   local: hat
   # true: the last 2 code channels move the node, the rest goes to the decoder
   own_lattice: false
-  # only with own_lattice: learned shift shared by all shapes
+  # learned shift shared by all shapes
   offset: true
   # fold barrier
   fold_weight: 100.0

@@ -26,8 +26,8 @@ class AdaptiveLatentSDF(LatentSDF):
 
     own_lattice = False: the node shift is a linear readout of the whole code.
     own_lattice = True: the last 2 code channels are the node shift (in tile widths) and
-    only the other channels go to the decoder. A learned offset field shared by all shapes
-    is added on top.
+    only the other channels go to the decoder.
+    In both cases a learned offset field shared by all shapes is added on top.
     """
 
     def __init__(
@@ -45,16 +45,15 @@ class AdaptiveLatentSDF(LatentSDF):
         # bilinear, the barrier only checks the tile corners
         super().__init__(n_ctrl, 1, code_length, decoder, local)
         self.own_lattice = own_lattice
+        if own_lattice and code_length < 3:
+            raise ValueError("own_lattice needs code_length >= 3, 2 channels move the nodes")
         # zero = regular lattice at the start
         if not own_lattice:
             self.readout = nn.Parameter(torch.zeros(code_length, 2))
-        elif code_length < 3:
-            raise ValueError("own_lattice needs code_length >= 3, 2 channels move the nodes")
-        else:
-            self.offset = None
-            if offset:
-                # a field on its own n_ctrl x n_ctrl grid, so it fits every tiling
-                self.offset = nn.Parameter(torch.zeros(1, n_ctrl, n_ctrl, 2))
+        self.offset = None
+        if offset:
+            # a field on its own n_ctrl x n_ctrl grid, so it fits every tiling
+            self.offset = nn.Parameter(torch.zeros(1, n_ctrl, n_ctrl, 2))
         self.fold_weight = fold_weight
         self.min_det = min_det
         self.newton_steps = newton_steps
@@ -64,12 +63,12 @@ class AdaptiveLatentSDF(LatentSDF):
         n = codes.shape[1]
         axis = torch.linspace(-1, 1, n, dtype=codes.dtype, device=codes.device)
         rest = torch.stack(torch.meshgrid(axis, axis, indexing="ij"), dim=-1)
-        if not self.own_lattice:
-            shift = 0.9 * 2 / (n - 1) * codes @ self.readout
-        else:
+        if self.own_lattice:
             shift = 2 / (n - 1) * codes[..., -2:]
-            if self.offset is not None:
-                shift = shift + self.field(self.offset, rest.reshape(1, -1, 2)).reshape(n, n, 2)
+        else:
+            shift = 0.9 * 2 / (n - 1) * codes @ self.readout
+        if self.offset is not None:
+            shift = shift + self.field(self.offset, rest.reshape(1, -1, 2)).reshape(n, n, 2)
         return rest + shift
 
     def invert(self, nodes: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
