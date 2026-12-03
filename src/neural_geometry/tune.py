@@ -8,6 +8,7 @@ import argparse
 import logging
 from pathlib import Path
 
+import torch
 import mlflow
 import optuna
 from hydra import compose, initialize_config_dir
@@ -45,6 +46,8 @@ def suggest(trial: Trial, model: str) -> list[str]:
 
 
 def objective(trial: Trial, model: str, code_length: int) -> float:
+    # without the reset, dynamo hits its recompile limit in the second trial of a worker
+    torch._dynamo.reset()
     name = f"{model}_cl{code_length}"
     overrides = [
         f"model={model}",
