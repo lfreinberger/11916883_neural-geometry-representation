@@ -1,11 +1,15 @@
-name: baseline
-n_ctrl: 8
-degree: 1
-code_length: 2
-decoder: mlp
-hidden: 128
-layers: 4
-activation: silu
-layer_norm: true
-# local coordinate: hat | cossin
-local: hat
+# @package _global_
+# regular lattice, mlp decoder
+model:
+  name: baseline
+  lattice: fixed
+  n_ctrl: 5
+  degree: 1
+  code_length: 4
+  decoder: mlp
+  hidden: 128
+  layers: 4
+  activation: silu
+  layer_norm: false
+  # local coordinate: hat | cossin
+  local: hat

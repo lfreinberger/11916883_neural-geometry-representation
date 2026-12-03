@@ -4,14 +4,19 @@ defaults:
 
 experiment: neural-geometry
 seed: 0
-# validate on heldout and mpeg7_val every n training steps, 0 = only at the end
+# validate on eval_on every n training steps, 0 = only at the end
 eval_every: 10000
+# extra validation steps, tune.py prunes on them
 eval_at: [100]
+# heldout | mpeg7_val | mpeg7_test
+eval_on: [heldout, mpeg7_val]
+# reconstruct at these n_ctrl, null = model.n_ctrl
+eval_n_ctrl: null
 # grid for chamfer, iou and topology, spacing 2 / (resolution - 1)
 eval_resolution: 256
 
 data:
-  n_train: 400
+  n_train: 100
   n_heldout: 50
   n_points: 2000
   n_points_val: 4000
@@ -27,7 +32,7 @@ loss:
   reg: sum
 
 train:
-  steps: 100000
+  steps: 32000
   shapes_per_step: 64
   points_per_step: 256
   lr_decoder: 5.0e-4

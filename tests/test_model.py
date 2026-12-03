@@ -66,3 +66,21 @@ def test_tiny_training_run_decreases_the_loss():
         on_step=lambda step, loss: losses.append(loss.item()),
     )
     assert sum(losses[-20:]) < 0.5 * sum(losses[:20])
+
+
+def test_reconstruction_at_another_n_ctrl():
+    points, sdf = to_torch([ellipse(0.5, 0.5)], 500)
+    model = LatentSDF(n_ctrl=5, degree=1, code_length=2, decoder=mlp(4, 16, 2, "silu"))
+    codes = fit(
+        model,
+        points,
+        sdf,
+        steps=5,
+        points_per_step=100,
+        lr_codes=0.01,
+        delta=0.1,
+        beta=0.0,
+        n_ctrl=8,
+    )
+    assert codes.shape == (1, 8, 8, 2)
+    assert model(codes, points).shape == sdf.shape

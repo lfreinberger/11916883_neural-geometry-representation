@@ -20,12 +20,12 @@ def test_regular_lattice_is_the_fixed_model():
     assert adaptive.penalty(codes) == 0
 
 
-def test_own_lattice_with_zero_shift_is_the_fixed_model():
+def test_explicit_shift_of_zero_is_the_fixed_model():
     torch.manual_seed(0)
     decoder = mlp(4, 32, 2, "silu")
     torch.nn.init.normal_(decoder[-1].weight)
     fixed = LatentSDF(5, 1, 2, decoder)
-    adaptive = AdaptiveLatentSDF(5, 4, decoder, own_lattice=True)
+    adaptive = AdaptiveLatentSDF(5, 4, decoder, explicit_shift=True)
     codes = torch.randn(3, 5, 5, 4)
     codes[..., -2:] = 0
     points = 2 * torch.rand(3, 100, 2) - 1

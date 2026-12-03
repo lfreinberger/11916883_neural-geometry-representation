@@ -1,25 +1,14 @@
 # @package _global_
 # baseline decoder, the lattice nodes move with their codes
+defaults:
+  - baseline
+  - _self_
+
 model:
   name: adaptive
   lattice: adaptive
-  n_ctrl: 8
-  degree: 1
-  code_length: 2
-  decoder: mlp
-  hidden: 128
-  layers: 4
-  activation: silu
-  layer_norm: true
-  local: hat
   # true: the last 2 code channels move the node, the rest goes to the decoder
-  own_lattice: false
-  # learned shift shared by all shapes
-  offset: true
+  explicit_shift: false
   # fold barrier
   fold_weight: 100.0
   min_det: 0.25
-
-loss:
-  beta: 1.0e-4
-  reg: mean

@@ -1,4 +1,4 @@
-"""Train the decoder on primitive scenes, then reconstruct held-out scenes and MPEG-7 val.
+"""Train the decoder on primitive scenes, then reconstruct the sets in eval_on.
 
 uv run python -m neural_geometry.train                 # baseline
 uv run python -m neural_geometry.train model=quantum   # quantum decoder
@@ -7,6 +7,7 @@ uv run python -m neural_geometry.train model=spline    # B-spline reference, not
 
 import csv
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import hydra
@@ -32,8 +33,8 @@ def build_model(cfg: DictConfig) -> LatentSDF:
     decoder = None
     local = cfg.get("local", "hat")
     n_inputs = cfg.code_length + LOCAL_FEATURES[local]
-    # the 2 own lattice channels of the adaptive model don't go to the decoder
-    if cfg.get("own_lattice", False):
+    # the 2 shift channels of the explicit model don't go to the decoder
+    if cfg.get("explicit_shift", False):
         n_inputs -= 2
     if cfg.decoder == "mlp":
         decoder = mlp(
@@ -49,7 +50,7 @@ def build_model(cfg: DictConfig) -> LatentSDF:
             local,
             cfg.fold_weight,
             cfg.min_det,
-            cfg.get("own_lattice", False),
+            cfg.get("explicit_shift", False),
             cfg.get("offset", True),
         )
     return LatentSDF(cfg.n_ctrl, cfg.degree, cfg.code_length, decoder, local)
@@ -87,6 +88,7 @@ def reconstruct(
     points: torch.Tensor,
     sdf: torch.Tensor,
     cfg: DictConfig,
+    n_ctrl: int,
     on_step=None,
 ) -> tuple[torch.Tensor, float]:
     codes = fit(
@@ -95,6 +97,7 @@ def reconstruct(
         sdf,
         **cfg.reconstruct,
         **cfg.loss,
+        n_ctrl=n_ctrl,
         seed=cfg.seed,
         on_step=on_step,
     )
@@ -110,11 +113,12 @@ def validate(
     true: np.ndarray,
     cfg: DictConfig,
     name: str,
+    n_ctrl: int,
     step: int,
     on_step=None,
 ) -> tuple[torch.Tensor, dict[str, np.ndarray]]:
     """Reconstruct, compute the shape metrics and log them."""
-    codes, l1 = reconstruct(model, points, sdf, cfg, on_step)
+    codes, l1 = reconstruct(model, points, sdf, cfg, n_ctrl, on_step)
     per_shape = evaluate(predict_grid(model, codes, cfg.eval_resolution), true)
     summary = {"l1": l1, **summarize(per_shape)}
     mlflow.log_metrics({f"{name}_{k}": v for k, v in summary.items()}, step=step)
@@ -129,24 +133,32 @@ def save_per_shape(path: Path, names: list[str], per_shape: dict[str, np.ndarray
         writer.writerows(zip(names, *per_shape.values(), strict=True))
 
 
-@hydra.main(config_path="../../configs", config_name="train", version_base="1.3")
-def main(cfg: DictConfig) -> None:
+def objective(chamfers: list[float]) -> float:
+    # geometric mean, the plain mean would be dominated by the smallest n_ctrl
+    return float(np.exp(np.mean(np.log(chamfers))))
+
+
+def run(cfg: DictConfig, out_dir: Path, report: Callable[[int, float], None] | None = None):
+    """Train and evaluate. Returns the objective on mpeg7_val (None without mpeg7_val).
+
+    report(step, objective) is called after every validation during training (pruning).
+    """
     device = "cuda" if torch.cuda.is_available() else "cpu"
     torch.manual_seed(cfg.seed)
     model = build_model(cfg.model).to(device)
-    out_dir = Path(HydraConfig.get().runtime.output_dir)
+    eval_n_ctrl = cfg.eval_n_ctrl or [cfg.model.n_ctrl]
 
     mpeg7_dir = Path(cfg.data.mpeg7_dir)
-    val_names = mpeg7.split(mpeg7.shape_names(mpeg7_dir))["val"]
-    targets = {
-        # held-out scenes come from the training distribution (overfitting check)
-        "heldout": primitive_scenes(cfg.data.n_heldout, cfg.data.heldout_seed),
-        "mpeg7_val": [mpeg7.load_shape(mpeg7_dir / name) for name in val_names],
-    }
-    shape_names = {
-        "heldout": [f"scene-{i}" for i in range(cfg.data.n_heldout)],
-        "mpeg7_val": val_names,
-    }
+    splits = mpeg7.split(mpeg7.shape_names(mpeg7_dir))
+    shape_names, targets = {}, {}
+    for name in cfg.eval_on:
+        if name == "heldout":
+            # held-out scenes come from the training distribution (overfitting check)
+            shape_names[name] = [f"scene-{i}" for i in range(cfg.data.n_heldout)]
+            targets[name] = primitive_scenes(cfg.data.n_heldout, cfg.data.heldout_seed)
+        else:
+            shape_names[name] = splits[name.removeprefix("mpeg7_")]
+            targets[name] = [mpeg7.load_shape(mpeg7_dir / n) for n in shape_names[name]]
     val_data = {
         name: to_tensors(shapes, cfg.data.n_points_val, cfg.data.heldout_seed, device)
         for name, shapes in targets.items()
@@ -154,6 +166,27 @@ def main(cfg: DictConfig) -> None:
     # exact sdf on the eval grid (only once)
     log.info("computing true sdf grids")
     true_grids = {name: sdf_grid(shapes, cfg.eval_resolution) for name, shapes in targets.items()}
+
+    def validate_all(step: int, final: bool = False) -> float | None:
+        chamfers = []
+        for name, (points, sdf) in val_data.items():
+            for n_ctrl in eval_n_ctrl:
+                key = f"{name}_n{n_ctrl}"
+                on_step = log_every(key, cfg.reconstruct.steps) if final else None
+                codes, per_shape = validate(
+                    model, points, sdf, true_grids[name], cfg, key, n_ctrl, step, on_step
+                )
+                if name == "mpeg7_val":
+                    chamfers.append(per_shape["chamfer"].mean())
+                if final:
+                    torch.save(codes.cpu(), out_dir / f"codes_{key}.pt")
+                    save_per_shape(out_dir / f"metrics_{key}.csv", shape_names[name], per_shape)
+                    mlflow.log_artifact(str(out_dir / f"codes_{key}.pt"))
+                    mlflow.log_artifact(str(out_dir / f"metrics_{key}.csv"))
+        if not chamfers:
+            return None
+        mlflow.log_metric("objective", objective(chamfers), step=step)
+        return objective(chamfers)
 
     mlflow.set_experiment(cfg.experiment)
     with mlflow.start_run(run_name=cfg.model.name):
@@ -173,8 +206,9 @@ def main(cfg: DictConfig) -> None:
                 done = step + 1
                 regular = cfg.eval_every and done % cfg.eval_every == 0
                 if (regular or done in cfg.get("eval_at", [])) and done < steps:
-                    for name, (points, sdf) in val_data.items():
-                        validate(model, points, sdf, true_grids[name], cfg, name, step + 1)
+                    value = validate_all(done)
+                    if report is not None and value is not None:
+                        report(done, value)
 
             scenes = primitive_scenes(cfg.data.n_train, cfg.data.train_seed)
             points, sdf = to_tensors(scenes, cfg.data.n_points, cfg.data.train_seed, device)
@@ -195,22 +229,13 @@ def main(cfg: DictConfig) -> None:
             mlflow.log_artifact(str(out_dir / "model.pt"))
             mlflow.log_artifact(str(out_dir / "codes_train.pt"))
 
-        for name, (points, sdf) in val_data.items():
-            log.info(f"reconstructing {name} ({len(points)} shapes)")
-            codes, per_shape = validate(
-                model,
-                points,
-                sdf,
-                true_grids[name],
-                cfg,
-                name,
-                steps,
-                on_step=log_every(name, cfg.reconstruct.steps),
-            )
-            torch.save(codes.cpu(), out_dir / f"codes_{name}.pt")
-            save_per_shape(out_dir / f"metrics_{name}.csv", shape_names[name], per_shape)
-            mlflow.log_artifact(str(out_dir / f"codes_{name}.pt"))
-            mlflow.log_artifact(str(out_dir / f"metrics_{name}.csv"))
+        log.info("reconstructing " + ", ".join(val_data) + f" at n_ctrl {list(eval_n_ctrl)}")
+        return validate_all(steps, final=True)
+
+
+@hydra.main(config_path="../../configs", config_name="train", version_base="1.3")
+def main(cfg: DictConfig) -> None:
+    run(cfg, Path(HydraConfig.get().runtime.output_dir))
 
 
 if __name__ == "__main__":

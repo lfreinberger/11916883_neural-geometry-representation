@@ -1,0 +1,9 @@
+# @package _global_
+# adaptive, but the last 2 code channels are the node shift itself
+defaults:
+  - adaptive
+  - _self_
+
+model:
+  name: adaptive_explicit
+  explicit_shift: true

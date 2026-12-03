@@ -28,6 +28,7 @@ def fit(
     lr_decay_at: float = 1.0,
     lr_decay: float = 1.0,
     tilings: list[int] | None = None,
+    n_ctrl: int | None = None,
     compile: bool = False,
     seed: int = 0,
     on_step: Callable[[int, torch.Tensor], None] | None = None,
@@ -40,7 +41,7 @@ def fit(
     device = points.device
     generator = torch.Generator(device).manual_seed(seed)
     n_shapes, n_points = sdf.shape
-    n_ctrls = [model.n_ctrl] if tilings is None else [t + model.degree for t in tilings]
+    n_ctrls = [n_ctrl or model.n_ctrl] if tilings is None else [t + model.degree for t in tilings]
     members = [torch.arange(k, n_shapes, len(n_ctrls), device=device) for k in range(len(n_ctrls))]
     codes = [
         init_std

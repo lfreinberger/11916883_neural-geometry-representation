@@ -128,3 +128,68 @@ curl -L https://cis.temple.edu/~latecki/TestData/mpeg7shapeB.tar.gz | tar xz -C 
 ```
 
 This creates `data/mpeg7/original/` with 1400 GIF files. The `data/` folder is not tracked by git.
+
+### Training
+
+The model is chosen with `model=`, every other setting in `configs/train.yaml` can be overridden on the command line.
+
+```bash
+uv run python -m neural_geometry.train                            # baseline
+uv run python -m neural_geometry.train model=adaptive             # nodes move with their codes
+uv run python -m neural_geometry.train model=adaptive_explicit    # ablation, the shift is part of the code
+uv run python -m neural_geometry.train model=quantum              # quantum decoder
+uv run python -m neural_geometry.train model=spline               # B-spline reference, nothing to train
+
+# example overrides: code length, mixed tilings, longer run
+uv run python -m neural_geometry.train model=adaptive model.code_length=6 \
+    train.tilings=[3,4,5,6,7,8] train.steps=96000
+```
+
+`train.compile` uses CUDA graphs and only pays off on a GPU, for short runs on the CPU add `train.compile=false reconstruct.compile=false`.
+
+### Outputs
+
+After training, the codes of `eval_on` (held-out scenes, MPEG-7 val, optionally MPEG-7 test) are reconstructed at every `n_ctrl` in `eval_n_ctrl`.
+Each run writes to `outputs/<date>/<time>/`:
+
+| file                         | content                                   |
+| ---------------------------- | ----------------------------------------- |
+| `model.pt`, `codes_train.pt` | decoder weights and training codes        |
+| `codes_<set>_n<k>.pt`        | reconstructed codes                       |
+| `metrics_<set>_n<k>.csv`     | chamfer, iou and topology error per shape |
+
+Parameters, loss curves and metrics are also logged to MLflow:
+
+```bash
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+### Development
+
+The CI runs the same checks:
+
+```bash
+uv run ruff format --check .
+uv run ruff check .
+uv run pytest
+```
+
+### Hyperparameter search
+
+Each Optuna study tunes one model at one code length, the search space is in `configs/tune.yaml`.
+
+```bash
+# start the first worker alone, it creates the mlflow experiment (here: adaptive with code length 4)
+uv run python -m neural_geometry.tune adaptive 4 &
+
+# after ~30 s add more workers to use the gpu better, each one is the same command
+uv run python -m neural_geometry.tune adaptive 4 &
+uv run python -m neural_geometry.tune adaptive 4 &
+
+# when all workers have stopped, write the best trial to configs/tuned/adaptive_cl4.yaml
+uv run python -m neural_geometry.tune adaptive 4 --export
+
+# final run with the tuned settings, evaluated on the test set too
+uv run python -m neural_geometry.train +tuned=adaptive_cl4 seed=1 \
+    eval_on=[heldout,mpeg7_val,mpeg7_test] eval_n_ctrl=[4,5,6,7,8,9]
+```

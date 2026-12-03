@@ -1,16 +1,19 @@
 # @package _global_
-# same lattice and budget as baseline, only the decoder is replaced
+# baseline with the decoder replaced, run at n8 cl2 on a single tiling
+defaults:
+  - baseline
+  - _self_
+
 model:
   name: quantum
   n_ctrl: 8
-  degree: 1
   code_length: 2
   decoder: qnn
-  local: hat
   # at least code_length + 2, extra qubits get the inputs again (qubit 4 -> input 0)
   n_qubits: 5
   blocks: 6
 
-# ~100 circuit parameters instead of ~50k mlp weights, they need a larger step
 train:
+  tilings: null
+  # ~100 circuit parameters instead of ~50k mlp weights, they need a larger step
   lr_decoder: 5.0e-3

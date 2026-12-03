@@ -26,3 +26,7 @@ slurm/
 # Personal exploration notebooks and scripts
 notebooks/
 sandbox/
+
+# course pdfs and papers, local only
+docs/assignements/
+docs/publications/

@@ -24,8 +24,8 @@ class AdaptiveLatentSDF(LatentSDF):
     on the boundary. The shape is cut at the lattice edge and outside the lattice is air,
     so the geometry never sticks out of the moved lattice.
 
-    own_lattice = False: the node shift is a linear readout of the whole code.
-    own_lattice = True: the last 2 code channels are the node shift (in tile widths) and
+    explicit_shift = False: the node shift is a linear readout of the whole code.
+    explicit_shift = True: the last 2 code channels are the node shift (in tile widths) and
     only the other channels go to the decoder.
     In both cases a learned offset field shared by all shapes is added on top.
     """
@@ -38,17 +38,17 @@ class AdaptiveLatentSDF(LatentSDF):
         local: str = "hat",
         fold_weight: float = 100.0,
         min_det: float = 0.25,
-        own_lattice: bool = False,
+        explicit_shift: bool = False,
         offset: bool = True,
         newton_steps: int = 5,
     ):
         # bilinear, the barrier only checks the tile corners
         super().__init__(n_ctrl, 1, code_length, decoder, local)
-        self.own_lattice = own_lattice
-        if own_lattice and code_length < 3:
-            raise ValueError("own_lattice needs code_length >= 3, 2 channels move the nodes")
+        self.explicit_shift = explicit_shift
+        if explicit_shift and code_length < 3:
+            raise ValueError("explicit_shift needs code_length >= 3, 2 channels move the nodes")
         # zero = regular lattice at the start
-        if not own_lattice:
+        if not explicit_shift:
             self.readout = nn.Parameter(torch.zeros(code_length, 2))
         self.offset = None
         if offset:
@@ -63,7 +63,7 @@ class AdaptiveLatentSDF(LatentSDF):
         n = codes.shape[1]
         axis = torch.linspace(-1, 1, n, dtype=codes.dtype, device=codes.device)
         rest = torch.stack(torch.meshgrid(axis, axis, indexing="ij"), dim=-1)
-        if self.own_lattice:
+        if self.explicit_shift:
             shift = 2 / (n - 1) * codes[..., -2:]
         else:
             shift = 0.9 * 2 / (n - 1) * codes @ self.readout
@@ -99,7 +99,7 @@ class AdaptiveLatentSDF(LatentSDF):
     def forward(self, codes: torch.Tensor, points: torch.Tensor) -> torch.Tensor:
         nodes = self.nodes(codes)
         u = self.invert(nodes, points)
-        field = codes[..., :-2] if self.own_lattice else codes
+        field = codes[..., :-2] if self.explicit_shift else codes
         # the shape ends at the lattice edge
         sdf = torch.maximum(super().forward(field, u), u.abs().amax(-1) - 1)
         # points outside the lattice: newton stops on the edge, add the distance to it
