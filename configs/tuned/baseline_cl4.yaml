@@ -1,0 +1,32 @@
+# @package _global_
+defaults:
+  - override /model: baseline
+model:
+  n_ctrl: 5
+  degree: 1
+  activation: silu
+  layer_norm: false
+  local: hat
+  code_length: 4
+  hidden: 64
+  layers: 4
+loss:
+  reg: mean
+  beta: 7.9e-4
+  delta: 0.074
+train:
+  lr_decay: 0.2
+  tilings:
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  lr_decoder: 2.6e-3
+  lr_codes: 1.9e-2
+  lr_decay_at: 0.70
+data:
+  n_train: 100
+reconstruct:
+  lr_codes: 7.0e-3

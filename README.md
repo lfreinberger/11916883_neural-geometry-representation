@@ -142,7 +142,7 @@ uv run python -m neural_geometry.train model=spline               # B-spline ref
 
 # example overrides: code length, mixed tilings, longer run
 uv run python -m neural_geometry.train model=adaptive model.code_length=6 \
-    train.tilings=[3,4,5,6,7,8] train.steps=96000
+    'train.tilings=[3,4,5,6,7,8]' train.steps=96000
 ```
 
 `train.compile` uses CUDA graphs and only pays off on a GPU, for short runs on the CPU add `train.compile=false reconstruct.compile=false`.
@@ -189,7 +189,7 @@ uv run python -m neural_geometry.tune adaptive 4 &
 # when all workers have stopped, write the best trial to configs/tuned/adaptive_cl4.yaml
 uv run python -m neural_geometry.tune adaptive 4 --export
 
-# final run with the tuned settings, evaluated on the test set too
-uv run python -m neural_geometry.train +tuned=adaptive_cl4 seed=1 \
-    eval_on=[heldout,mpeg7_val,mpeg7_test] eval_n_ctrl=[4,5,6,7,8,9]
+# final run with the tuned settings, validated only at the end, on the test set too
+uv run python -m neural_geometry.train +tuned=adaptive_cl4 seed=1 eval_every=0 'eval_at=[]' \
+    'eval_on=[heldout,mpeg7_val,mpeg7_test]' 'eval_n_ctrl=[4,5,6,7,8,9]'
 ```

@@ -1,0 +1,33 @@
+# @package _global_
+defaults:
+  - override /model: adaptive
+model:
+  n_ctrl: 5
+  degree: 1
+  activation: silu
+  layer_norm: false
+  code_length: 4
+  hidden: 32
+  layers: 2
+  local: hat
+  min_det: 0.17
+loss:
+  reg: mean
+  beta: 1.6e-4
+  delta: 0.071
+train:
+  lr_decay: 0.2
+  tilings:
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  lr_decoder: 4.3e-4
+  lr_codes: 3.0e-3
+  lr_decay_at: 0.74
+data:
+  n_train: 100
+reconstruct:
+  lr_codes: 1.7e-2
