@@ -8,9 +8,9 @@ import argparse
 import logging
 from pathlib import Path
 
-import torch
 import mlflow
 import optuna
+import torch
 from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 from optuna.storages import JournalStorage
@@ -30,9 +30,8 @@ DONE = (TrialState.COMPLETE, TrialState.PRUNED)
 
 
 def suggest(trial: Trial, model: str) -> list[str]:
-    space = dict(SPACE.search)
-    if model.startswith("adaptive"):
-        space |= SPACE.search_adaptive
+    # shared space plus the one of the model family, same names replace shared ones
+    space = dict(SPACE.search) | dict(SPACE.get(f"search_{model.split('_')[0]}", {}))
     overrides = []
     for name, p in space.items():
         if "choices" in p:
@@ -94,6 +93,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
 
     name = f"{args.model}_cl{args.code_length}"
+    trials = SPACE.get(f"trials_{args.model.split('_')[0]}", SPACE.trials)
     OUT.mkdir(parents=True, exist_ok=True)
     path = str(OUT / f"{name}.journal")
     # file lock instead of sqlite, works on nfs
@@ -114,11 +114,11 @@ def main() -> None:
     # workers starting together on a fresh mlflow db race here, start the first one alone
     mlflow.set_experiment(f"tune-{name}")
     # MaxTrialsCallback only stops after a trial, a late worker would add one more
-    if len(study.get_trials(deepcopy=False, states=DONE)) >= SPACE.trials:
+    if len(study.get_trials(deepcopy=False, states=DONE)) >= trials:
         return
     study.optimize(
         lambda trial: objective(trial, args.model, args.code_length),
-        callbacks=[MaxTrialsCallback(SPACE.trials, states=DONE)],
+        callbacks=[MaxTrialsCallback(trials, states=DONE)],
         # nan or out of memory fails the trial, not the worker
         catch=(RuntimeError,),
     )

@@ -9,11 +9,14 @@ model:
   n_ctrl: 8
   code_length: 2
   decoder: qnn
-  # at least code_length + 2, extra qubits get the inputs again (qubit 4 -> input 0)
-  n_qubits: 5
+  # at least code_length + 2 (6 at cl4), extra qubits get the inputs again (qubit 4 -> input 0)
+  n_qubits: 6
   blocks: 6
 
 train:
   tilings: null
-  # ~100 circuit parameters instead of ~50k mlp weights, they need a larger step
   lr_decoder: 5.0e-3
+  compile: false
+
+reconstruct:
+  compile: false

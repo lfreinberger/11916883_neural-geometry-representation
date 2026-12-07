@@ -8,6 +8,8 @@ from torch import nn
 class QNN(nn.Module):
     def __init__(self, in_features: int, n_qubits: int = 5, blocks: int = 6):
         super().__init__()
+        if n_qubits < in_features:
+            raise ValueError(f"{n_qubits} qubits for {in_features} inputs")
         self.n_qubits = n_qubits
         self.blocks = blocks
         # qubit q gets input q % in_features, with more qubits than inputs some are used twice

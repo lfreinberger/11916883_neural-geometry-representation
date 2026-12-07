@@ -143,6 +143,8 @@ def run(cfg: DictConfig, out_dir: Path, report: Callable[[int, float], None] | N
 
     report(step, objective) is called after every validation during training (pruning).
     """
+    # every tiling and every n_ctrl is its own graph, the default limit of 8 is too low
+    torch._dynamo.config.recompile_limit = 64
     device = "cuda" if torch.cuda.is_available() else "cpu"
     torch.manual_seed(cfg.seed)
     model = build_model(cfg.model).to(device)
