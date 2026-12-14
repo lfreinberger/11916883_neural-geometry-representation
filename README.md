@@ -219,7 +219,7 @@ curl -L https://cis.temple.edu/~latecki/TestData/mpeg7shapeB.tar.gz | tar xz -C 
 
 ### Reconstruct with the pretrained decoders
 
-The trained decoders of all final runs (2 seeds per variant) are in the [GitHub release](TODO-link) (`decoders.tar.gz`, 130 kB), one folder per run with `model.pt` and `config.yaml`.
+The trained decoders of all final runs (2 seeds per variant) are in the [GitHub release](https://github.com/lfreinberger/11916883_neural-geometry-representation/releases/tag/a2) (`decoders.tar.gz`), one folder per run with `model.pt` and `config.yaml`.
 A new shape is reconstructed by fitting only its latent codes. The decoder stays fixed, and the settings come from the run's `config.yaml`:
 
 ```bash
@@ -325,15 +325,15 @@ tests/                  pytest, including a tiny training run and a reconstructi
 
 | # | Task | Issue | Estimated (h) | Spent (h) |
 | --- | --- | --- | --- | --- |
-| – | Project setup: uv, ruff, CI, tests | #3 | – | TODO |
-| 1 | Dataset: scene generator, MPEG-7 to SDF samples | #4 | 6 | TODO |
-| 2 | Network: baseline | #5 | 4 | TODO |
-| 3 | Network: quantum decoder | #9 | 10 | TODO |
-| 4 | Network: adaptive lattice | #8 | 10 | TODO |
-| 5 | Training and fine-tuning, all variants | #10 | 8 | TODO |
-| 6 | Evaluation: benchmark, curves, figures | #11 | 3 | TODO |
-| – | Summary and model release | #15 | – | TODO |
-| | **Assignment 2** | | **41** | **TODO** |
+| – | Project setup: uv, ruff, CI, tests | #3 | – | 1 |
+| 1 | Dataset: scene generator, MPEG-7 to SDF samples | #4 | 6 | 4 |
+| 2 | Network: baseline | #5 | 4 | 3 |
+| 3 | Network: quantum decoder | #9 | 10 | 4 |
+| 4 | Network: adaptive lattice | #8 | 10 | 15 |
+| 5 | Training and fine-tuning, all variants | #10 | 8 | 14 |
+| 6 | Evaluation: benchmark, curves, figures | #11 | 3 | 8 |
+| – | Summary and model release | #15 | – | 4 |
+| | **Assignment 2** | | **41** | **53** |
 | 7 | Application (Assignment 3) | #12 | 4 | |
 | 8 | Final report (Assignment 3) | #13 | 6 | |
 | 9 | Presentation (Assignment 3) | #14 | 4 | |
