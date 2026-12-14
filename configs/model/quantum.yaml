@@ -1,21 +1,19 @@
 # @package _global_
-# baseline with the decoder replaced, run at n8 cl2 on a single tiling
+# baseline with the decoder replaced by a quantum circuit
 defaults:
   - baseline
   - _self_
 
 model:
   name: quantum
-  n_ctrl: 8
-  code_length: 2
   decoder: qnn
   # at least code_length + 2 (6 at cl4), extra qubits get the inputs again (qubit 4 -> input 0)
   n_qubits: 6
   blocks: 6
 
 train:
-  tilings: null
   lr_decoder: 5.0e-3
+  # the simulated circuit cannot be compiled
   compile: false
 
 reconstruct:

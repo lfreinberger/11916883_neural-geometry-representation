@@ -1,0 +1,31 @@
+# @package _global_
+defaults:
+  - override /model: quantum
+model:
+  n_ctrl: 5
+  degree: 1
+  activation: silu
+  layer_norm: false
+  local: hat
+  code_length: 4
+  blocks: 6
+loss:
+  reg: mean
+  beta: 2.9e-5
+  delta: 0.12
+train:
+  lr_decay: 0.2
+  tilings:
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  lr_decoder: 2.8e-3
+  lr_codes: 1.3e-2
+  lr_decay_at: 0.76
+data:
+  n_train: 100
+reconstruct:
+  lr_codes: 7.5e-3
