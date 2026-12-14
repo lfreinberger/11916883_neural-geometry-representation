@@ -1,7 +1,8 @@
 """Optuna hyper parameter tuning, settings in configs/tune.yaml.
 
-uv run python -m neural_geometry.tune adaptive 4
-uv run python -m neural_geometry.tune adaptive 4 --export   # -> configs/tuned/adaptive_cl4.yaml
+uv run python -m neural_geometry.tune --model adaptive --code-length 4
+uv run python -m neural_geometry.tune --model adaptive --code-length 4 --export
+    # -> configs/tuned/adaptive_cl4.yaml
 """
 
 import argparse
@@ -85,9 +86,16 @@ def export(study: optuna.Study, model: str, code_length: int) -> Path:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("model", help="baseline | adaptive | adaptive_explicit")
-    parser.add_argument("code_length", type=int)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--model",
+        required=True,
+        choices=["baseline", "adaptive", "adaptive_explicit", "quantum"],
+        help="model config to tune",
+    )
+    parser.add_argument("--code-length", type=int, required=True)
     parser.add_argument("--export", action="store_true", help="write the best trial to configs")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)

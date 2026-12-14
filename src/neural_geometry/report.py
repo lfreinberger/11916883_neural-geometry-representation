@@ -1,4 +1,7 @@
-"""Figures and table of the final runs: error vs latent variables and reconstructions."""
+"""Figures and table of the final runs: error vs latent variables and reconstructions.
+
+uv run python -m neural_geometry.report --runs outputs/final --out docs/figures
+"""
 
 import argparse
 import csv
@@ -17,43 +20,26 @@ from neural_geometry import mpeg7
 from neural_geometry.adaptive import AdaptiveLatentSDF
 from neural_geometry.evaluate import grid
 from neural_geometry.model import LatentSDF
-from neural_geometry.train import build_model
+from neural_geometry.reconstruct import COLORS, config_file, load_model, variant_of
 
 SPLIT = "mpeg7_test"
-# fixed color per variant, the same in every figure
-COLORS = {
-    "spline": "#8c8c8c",
-    "baseline": "#257de0",
-    "adaptive": "#f47230",
-    "adaptive_explicit": "#00b894",
-    "quantum": "#f2a600",
-}
 LINE_STYLES = {4: ("-", "o"), 6: ("--", "s"), 8: (":", "^")}
+# ablations dashed, they only check the main variant
+ABLATIONS = {"adaptive_explicit"}
 # reconstruction raster, shapes picked to show the lattice effects (two of them from val)
-SHAPES = ["device1-19", "hammer-11", "watch-9", "device5-13"]
+SHAPES = ["hammer-11", "watch-9", "device5-13"]
 N_CTRL, CODE_LENGTH, SEED = 5, 4, 2
 RESOLUTION = 220
 
 
-def variant_of(cfg) -> str:
-    model = cfg.model
-    if model.decoder is None:
-        return "spline"
-    if model.decoder == "qnn":
-        return "quantum"
-    if model.get("lattice", "fixed") == "adaptive":
-        return "adaptive_explicit" if model.get("explicit_shift", False) else "adaptive"
-    return "baseline"
-
-
 def find_runs(root: Path) -> list[dict]:
-    """Every run folder below root, described by its hydra config, not by its name."""
+    """Every run folder below root, described by its config, not by its name."""
     runs = []
-    for path in sorted(root.glob("*/.hydra/config.yaml")):
-        cfg = OmegaConf.load(path)
+    for run_dir in sorted(p for p in root.iterdir() if config_file(p).exists()):
+        cfg = OmegaConf.load(config_file(run_dir))
         runs.append(
             {
-                "dir": path.parent.parent,
+                "dir": run_dir,
                 "variant": variant_of(cfg),
                 "seed": cfg.seed,
                 "code_length": cfg.model.code_length,
@@ -98,9 +84,8 @@ def curve(ax, chamfers: dict, code_length: int, color: str, line_style: str, mar
 
 def facets(panels: dict[str, list], spline, path: Path) -> None:
     """One log-log panel per key, each with the spline and the given curves."""
-    fig, axes = plt.subplots(
-        1, len(panels), figsize=(4.6 * len(panels), 4.4), sharey=True, squeeze=False
-    )
+    width = 7.2 if len(panels) == 1 else 4.6 * len(panels)
+    fig, axes = plt.subplots(1, len(panels), figsize=(width, 4.0), sharey=True, squeeze=False)
     for ax, (title, lines) in zip(axes[0], panels.items(), strict=True):
         if spline:
             curve(ax, spline, 1, COLORS["spline"], "-.", "x", "spline")
@@ -131,7 +116,9 @@ def plot_curves(results: dict, out: Path) -> None:
     # which variant is better at the same budget
     by_code_length = {
         f"code length {cl}": [
-            (results[v, cl], cl, COLORS[v], "-", "o", v) for v in variants if (v, cl) in results
+            (results[v, cl], cl, COLORS[v], "--" if v in ABLATIONS else "-", "o", v)
+            for v in variants
+            if (v, cl) in results
         ]
         for cl in code_lengths
     }
@@ -171,15 +158,6 @@ def results_table(results: dict) -> str:
             seeds = min(len(c) for c in results[v, cl].values())
             lines.append(f"| {cl} | {v} | {seeds} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
-
-
-def load_model(run_dir: Path) -> LatentSDF:
-    cfg = OmegaConf.load(run_dir / ".hydra/config.yaml")
-    model = build_model(cfg.model)
-    # the spline has nothing trained
-    if cfg.model.decoder is not None:
-        model.load_state_dict(torch.load(run_dir / "model.pt", map_location="cpu"))
-    return model.eval()
 
 
 def regular_lattice(n_ctrl: int) -> np.ndarray:
@@ -249,7 +227,7 @@ def plot_reconstructions(runs: list[dict], mpeg7_dir: Path, path: Path, paramete
     if parameter_space:
         variants = ["adaptive", "adaptive_explicit"]
     else:
-        variants = ["baseline", "adaptive", "adaptive_explicit", "quantum"]
+        variants = ["baseline", "quantum", "adaptive", "adaptive_explicit"]
     for v in variants:
         for run in runs:
             if (run["variant"], run["code_length"], run["seed"]) == (v, CODE_LENGTH, SEED):
@@ -299,7 +277,9 @@ def plot_reconstructions(runs: list[dict], mpeg7_dir: Path, path: Path, paramete
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runs", type=Path, nargs="?", default=Path("outputs/final"))
+    parser.add_argument(
+        "--runs", type=Path, default=Path("outputs/final"), help="folder with one run per subfolder"
+    )
     parser.add_argument("--out", type=Path, default=Path("docs/figures"))
     parser.add_argument("--mpeg7-dir", type=Path, default=Path("data/mpeg7/original"))
     args = parser.parse_args()
